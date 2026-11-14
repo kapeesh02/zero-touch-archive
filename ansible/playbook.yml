@@ -1,0 +1,73 @@
+---
+# The playbook: the backup runbook. Variables are in group_vars/all.yml. Steps:
+#   1. dump the production database
+#   2. record the dump's checksum
+#   3. restore the dump into the scratch database
+#   4. compare row counts between production and the restored copy
+#   5. save the result (VERIFIED or FAILED) as a small JSON file
+# If any step fails, the "rescue" part at the bottom saves a FAILED result.
+
+- name: Back up and verify the shop database
+  hosts: local # the group from inventory.ini
+  gather_facts: true # we only need this for the current date and time
+
+  # pg_dump and psql read the password from this environment variable
+  environment:
+    PGPASSWORD: "{{ lookup('env', 'DB_PASSWORD') }}"
+
+  tasks:
+    - block:
+        - name: Dump the production database
+          command: pg_dump -h postgres-prod -U postgres -d shop -f /backups/{{ dump_file }}
+
+        - name: Calculate the checksum of the dump
+          stat:
+            path: "/backups/{{ dump_file }}"
+            checksum_algorithm: sha256
+          register: dump_stat
+
+        # From here on the backup exists, but nobody has tested it yet
+        - name: Save result as UNVERIFIED
+          include_tasks: tasks/save_result.yml
+          vars:
+            status: UNVERIFIED
+            message: Dump created, restore test not finished yet
+
+        - name: Count rows in production
+          command: psql -h postgres-prod -U postgres -d shop -t -A -c "SELECT count(*) FROM {{ item }}"
+          loop: "{{ tables }}"
+          register: prod_counts
+          changed_when: false
+
+        - name: Wipe the scratch database
+          command: >
+            psql -h postgres-scratch -U postgres -d postgres
+            -c "DROP DATABASE IF EXISTS shop"
+            -c "CREATE DATABASE shop"
+
+        - name: Restore the dump into scratch
+          command: psql -h postgres-scratch -U postgres -d shop -v ON_ERROR_STOP=1 -q -f /backups/{{ dump_file }}
+
+        - name: Count rows in the restored copy
+          command: psql -h postgres-scratch -U postgres -d shop -t -A -c "SELECT count(*) FROM {{ item }}"
+          loop: "{{ tables }}"
+          register: scratch_counts
+          changed_when: false
+
+        - name: Check the row counts match
+          assert:
+            that: prod_counts.results | map(attribute='stdout') | list == scratch_counts.results | map(attribute='stdout') | list
+            fail_msg: Row counts differ between production and the restored copy
+
+        - name: Save result as VERIFIED
+          include_tasks: tasks/save_result.yml
+          vars:
+            status: VERIFIED
+            message: "Restored into scratch and row counts match ({{ tables | join(', ') }})"
+
+      rescue:
+        - name: Save result as FAILED
+          include_tasks: tasks/save_result.yml
+          vars:
+            status: FAILED
+            message: "{{ ansible_failed_task.name }}: {{ ansible_failed_result.stderr | default(ansible_failed_result.msg, true) }}"

@@ -1,0 +1,9 @@
+---
+# Variables that every task can use. "all" means every machine in the inventory.
+
+backup_name: "backup_{{ ansible_date_time.date }}_{{ ansible_date_time.hour }}{{ ansible_date_time.minute }}{{ ansible_date_time.second }}"
+dump_file: "{{ backup_name }}.sql"
+result_file: "/backups/{{ backup_name }}.json"
+
+
+tables: [customers, products, orders]

@@ -1,0 +1,18 @@
+---
+# Writes the result file for this backup. playbook.yml includes it three times,
+# each time with a different "status" and "message".
+# Every key sits on its own line so the Nagios script can read it with grep.
+# to_json makes sure odd characters in the message (tabs, newlines) can't break the file.
+
+- name: "Write result file"
+  copy:
+    dest: "{{ result_file }}"
+    content: |
+      {
+        "file": "{{ dump_file }}",
+        "sha256": "{{ dump_stat.stat.checksum | default('none') }}",
+        "created": "{{ ansible_date_time.epoch }}",
+        "created_text": "{{ ansible_date_time.date }} {{ ansible_date_time.time }}",
+        "status": "{{ status }}",
+        "message": {{ message | replace('"', "'") | truncate(200) | to_json }}
+      }
