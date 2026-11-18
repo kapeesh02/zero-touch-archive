@@ -40,6 +40,15 @@ resource "docker_image" "nagios" {
   keep_locally = true
 }
 
+# Built from our own Dockerfile (Flask + Ansible + postgres tools)
+resource "docker_image" "dashboard" {
+  name = "backup-dashboard:latest"
+  build {
+    context    = "${path.module}/.."
+    dockerfile = "dashboard/Dockerfile"
+  }
+}
+
 # ---------- Containers ----------
 
 # 1. The real database, filled with sample data by init.sql
@@ -67,5 +76,27 @@ resource "docker_container" "scratch" {
 
   networks_advanced {
     name = docker_network.backup_net.name
+  }
+}
+
+# 3. The dashboard. It also runs the Ansible playbook.
+resource "docker_container" "dashboard" {
+  name       = "dashboard"
+  image      = docker_image.dashboard.image_id
+  env        = ["DB_PASSWORD=${var.db_password}", "BACKUP_INTERVAL_MINUTES=${var.backup_interval_minutes}"]
+  depends_on = [docker_container.prod, docker_container.scratch]
+
+  ports {
+    internal = 5000
+    external = 8080
+  }
+
+  networks_advanced {
+    name = docker_network.backup_net.name
+  }
+
+  volumes {
+    volume_name    = docker_volume.backups.name
+    container_path = "/backups"
   }
 }
