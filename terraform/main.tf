@@ -100,3 +100,39 @@ resource "docker_container" "dashboard" {
     container_path = "/backups"
   }
 }
+
+# 4. Nagios. Read-only access to the backups, plus our config files and our check script.
+resource "docker_container" "nagios" {
+  name  = "nagios"
+  image = docker_image.nagios.image_id
+  env   = ["NAGIOSADMIN_USER=nagiosadmin", "NAGIOSADMIN_PASS=nagios"]
+
+  ports {
+    internal = 80
+    external = 8081
+  }
+
+  networks_advanced {
+    name = docker_network.backup_net.name
+  }
+
+  volumes {
+    volume_name    = docker_volume.backups.name
+    container_path = "/backups"
+    read_only      = true
+  }
+
+  # Nagios automatically loads every .cfg file in this folder
+  volumes {
+    host_path      = abspath("${path.module}/../nagios/conf.d")
+    container_path = "/opt/nagios/etc/conf.d"
+    read_only      = true
+  }
+
+  # The image looks for custom check scripts in this folder
+  volumes {
+    host_path      = abspath("${path.module}/../nagios/plugins")
+    container_path = "/opt/Custom-Nagios-Plugins"
+    read_only      = true
+  }
+}
