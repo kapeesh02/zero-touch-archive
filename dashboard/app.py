@@ -106,6 +106,16 @@ def backup_now():
     return redirect("/")
 
 
+@app.route("/corrupt", methods=["POST"])
+def corrupt_latest():
+    # DEMO ONLY: damage the newest dump so you can watch the checksum catch it
+    dumps = sorted(glob.glob(os.path.join(BACKUP_DIR, "backup_*.sql")), reverse=True)
+    if dumps:
+        with open(dumps[0], "a") as f:
+            f.write("\n-- someone changed this file\n")
+    return redirect("/")
+
+
 if __name__ == "__main__":
     threading.Thread(target=scheduler, daemon=True).start()
     app.run(host="0.0.0.0", port=5000)
